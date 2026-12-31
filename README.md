@@ -33,3 +33,6 @@ Opt-in history/RPE-based progression, PRs, flexible weekly calendar, alternative
 
 ## v1.1.1 — My gym plan
 The included five-day weekly routine can be pinned to My routines on each device. The #my-plan link opens and pins it without creating duplicate routines or modifying existing calendars, completed sessions or active workouts. No personal data is included in the link.
+
+## v1.1.2 — PDF import/export and barcode scanning
+PDF.js legacy build for browser compatibility, validated OKOK row extraction tolerant of imperfect headings, original on-device EAN-13/EAN-8/UPC-A reader, barcode product lookup with Open Food Facts (community data), and direct local PDF/CSV export of confirmed body readings. The photo and scan documents used for testing are private and are not part of this repository. Fresh Berry Co blackberries product name and pack weight come from its packaging; nutrient values are typical estimates, not a brand laboratory analysis.

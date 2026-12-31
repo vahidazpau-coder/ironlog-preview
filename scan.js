@@ -49,51 +49,83 @@ function evoltLayout(items){
  return Object.keys(fields).length>=3?{date:dt?validDate(dt[3],dt[2],dt[1]):'',device:'Evolt 360',fields}:null;
 }
 function parseOCRtsv(tsv){return String(tsv||'').split('\n').slice(1).map(line=>line.split('\t')).filter(r=>r[0]==='5'&&r[11]?.trim()).map(r=>({x:+r[6],y:+r[7],w:+r[8],h:+r[9],t:r.slice(11).join('\t').trim()}));}
-function okokRows(words){
- if(!words.some(w=>/^OKOK$/i.test(w.t))||!words.some(w=>/^Weight\s*\(Kg\)$/i.test(w.t))||!words.some(w=>/^Fat\s*\(%\)$/i.test(w.t)))return [];
- const dates=words.map(w=>w.t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/)).filter(Boolean);
- let ym=words.find(w=>/^\d{1,2}\/\d{4}$/.test(w.t))?.t.split('/');
- const result=[];
- const header=words.find(w=>/^Date$/i.test(w.t));if(!header)return [];
- const headWeight=words.find(w=>/^Weight\s*\(Kg\)$/i.test(w.t)),headBMI=words.find(w=>/^BMI$/i.test(w.t)&&Math.abs(w.y-header.y)<header.h*2),headFat=words.find(w=>/^Fat\s*\(%\)$/i.test(w.t)&&Math.abs(w.y-header.y)<header.h*2);
- if(!headBMI||!headFat)return [];
- let spacing=(headFat.x+headFat.w/2-(headWeight.x+headWeight.w/2))/2;
- if(spacing<=0)return [];
- for(let d of words.filter(w=>w.y>header.y+header.h&&Math.abs(w.x-header.x)<spacing&&/^\d{1,2}\/\d{1,2}$/.test(w.t))){
-  const [mo,da]=d.t.split('/');
-  let yr=(ym&&+ym[0]===+mo?ym[1]:null)||dates.find(a=>+a[1]===+mo)?.[3];if(!yr&&new Set(dates.map(a=>a[3])).size===1)yr=dates[0]?.[3];
-  let date=yr?validDate(yr,mo,da):'';if(!date)continue;
-  let aligned=words.filter(w=>Math.abs(w.y+w.h/2-d.y-d.h/2)<Math.max(d.h,header.h)*.75);
-  if(!aligned.some(w=>/^\d{1,2}:\d{2}$/.test(w.t)))continue;
-  let centers=Array.from({length:6},(_,i)=>headWeight.x+headWeight.w/2+i*spacing);
-  let values=centers.map(cx=>{let a=aligned.filter(w=>/^\d+(?:[.,]\d+)?$/.test(w.t)&&Math.abs(w.x+w.w/2-cx)<spacing*.41).sort((a,b)=>Math.abs(a.x+a.w/2-cx)-Math.abs(b.x+b.w/2-cx));return a.length===1?+a[0].t.replace(',','.'):null;});
-  let [kg,bmi,fat,fatMass,musclePct,muscle]=values;
-  if(!kg||!bmi||fat==null||fatMass==null||Math.abs(kg*fat/100-fatMass)>1||muscle==null||musclePct==null||Math.abs(kg*musclePct/100-muscle)>1)continue;
-  const fields={};for(let [k,v] of Object.entries({kg,bmi,fat,fatMass,muscle}))setField(fields,k,v,'OKOK table · OCR');
-  if(Object.keys(fields).length===5)result.push({date,device:'OKOK',fields});
+// Read date/time and eight data columns from the OKOK table. The headings
+// sometimes OCR as "EID" or "Fat(26)"; validate each complete row instead.
+function okokRows(words,text=''){
+ const all=words.map(w=>w.t).join(' ')+' '+text;
+ if(!/\bOKOK\b/i.test(all)||!/weight/i.test(all)||!/skeletal/i.test(all))return [];
+ const dates=[...all.matchAll(/\b(\d{1,2})\/(\d{1,2})\/(20\d{2})\b/g)].map(m=>({mo:+m[1],day:+m[2],year:+m[3]}));
+ const months=[...all.matchAll(/(?:^|\s)(\d{1,2})\/(20\d{2})(?=\s|$)/g)].map(m=>({mo:+m[1],year:+m[2]}));
+ const result=new Map();
+ function add(dateToken,timeToken,nums){
+  let dt=dateToken.match(/^(\d{1,2})[/-](\d{1,2})(?:[/-](20\d{2}))?$/);
+  if(!dt||!/^\d{1,2}:\d{2}$/.test(timeToken)||nums.length!==8||nums.some(x=>!/^\d+(?:[.,]\d+)?$/.test(x)))return;
+  let mo=+dt[1],da=+dt[2],years=[...new Set([...months,...dates].filter(d=>d.mo===mo).map(d=>d.year))];
+  if(!years.length)years=[...new Set(dates.map(d=>d.year))];
+  let yr=dt[3]?+dt[3]:years.length===1?years[0]:null,date=yr?validDate(yr,mo,da):'';if(!date)return;
+  let [kg,bmi,fat,fatMass,musclePct,muscle,totalMusclePct,totalMuscle]=nums.map(x=>+x.replace(',','.'));
+  if(kg<15||kg>400||bmi<8||bmi>100||fat>80||musclePct>100||totalMusclePct>100||Math.abs(kg*fat/100-fatMass)>1||Math.abs(kg*musclePct/100-muscle)>1||Math.abs(kg*totalMusclePct/100-totalMuscle)>1)return;
+  const fields={};for(let [k,v] of Object.entries({kg,bmi,fat,fatMass,muscle}))setField(fields,k,v,'OKOK table · verified row layout');
+  if(Object.keys(fields).length===5)result.set(date,{date,device:'OKOK',fields});
  }
- return result.sort((a,b)=>b.date.localeCompare(a.date));
+ for(let d of words.filter(w=>/^\d{1,2}\/\d{1,2}(?:\/20\d{2})?$/.test(w.t))){
+  const aligned=words.filter(w=>w.x>=d.x-2&&Math.abs(w.y+w.h/2-d.y-d.h/2)<Math.max(w.h,d.h)*.7).sort((a,b)=>a.x-b.x);
+  const time=aligned.findIndex(w=>/^\d{1,2}:\d{2}$/.test(w.t));if(time<0)continue;
+  let values=aligned.slice(time+1).map(w=>w.t);
+  add(d.t,aligned[time].t,values);
+ }
+ // OCR reading order differs between engines; try complete text lines too.
+ for(let l of String(text).split(/\r?\n/)){let m=l.trim().split(/\s+/);if(m.length===10)add(m[0],m[1],m.slice(2));}
+ return [...result.values()].sort((a,b)=>b.date.localeCompare(a.date));
 }
 let ocrPromise;
 function loadOCR(){if(globalThis.Tesseract)return Promise.resolve(globalThis.Tesseract);if(!ocrPromise)ocrPromise=new Promise((resolve,reject)=>{let script=document.createElement('script');script.src=new URL('./vendor/ocr/tesseract.min.js',location.href).href;script.onload=()=>resolve(globalThis.Tesseract);script.onerror=()=>{ocrPromise=null;reject(Error('OCR could not load. Connect to the internet for first use.'));};document.head.append(script)});return ocrPromise;}
 async function readBodyPdf(file,onProgress=()=>{}){
- if(!file||!file.name.toLowerCase().endsWith('.pdf'))throw Error('Select a PDF file.');
+ if(!file||!(file.type==='application/pdf'||file.name.toLowerCase().endsWith('.pdf')))throw Error('Select a PDF file.');
  if(file.size>15*1024*1024)throw Error('Please select a PDF under 15 MB.');
  onProgress('Opening PDF on your device…');
- let pdfjs=await import('./vendor/pdf.min.mjs');
- pdfjs.GlobalWorkerOptions.workerSrc=new URL('./vendor/pdf.worker.min.mjs',location.href).href;
- let doc=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,disableFontFace:true,stopAtErrors:false}).promise,worker;
+ let pdfjs=await import('./vendor/pdf-legacy.min.mjs');
+ pdfjs.GlobalWorkerOptions.workerSrc=new URL('./vendor/pdf-legacy.worker.min.mjs',location.href).href;
+ let doc=await pdfjs.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,disableFontFace:true,stopAtErrors:false,useWasm:false,isOffscreenCanvasSupported:false,isImageDecoderSupported:false}).promise,worker;
  try{
   let text=[],records=[],images=[],count=Math.min(doc.numPages,15),method='PDF text';
-  for(let i=1;i<=count;i++){onProgress('Reading page '+i+' of '+count+'…');let p=await doc.getPage(i),content=await p.getTextContent(),t=textLines(content.items);text.push(t);let r=evoltLayout(content.items);if(r)records.push(r);if(t.trim().length<90)images.push(i);p.cleanup();}
-  if(!records.length&&!Object.keys(extractScan(text.join('\n'))).length&&images.length){
+  for(let i=1;i<=count;i++){onProgress('Reading page '+i+' of '+count+'…');let p=await doc.getPage(i),content=await p.getTextContent(),t=textLines(content.items);text.push(t);let r=evoltLayout(content.items);if(r)records.push(r);if(t.trim().length<90)images.push(i);else records.push(...okokRows([],t));p.cleanup();}
+  if(images.length&&!records.length){
    method='On-device OCR';onProgress('Loading on-device OCR for image reports. First use needs internet…');
    let tess=await loadOCR(),base=new URL('./vendor/ocr/',location.href);
    worker=await tess.createWorker('eng',1,{workerPath:new URL('worker.min.js',base).href,corePath:new URL('tesseract-core-lstm.js',base).href,langPath:base.href,gzip:true,workerBlobURL:false,cacheMethod:'none',logger:m=>onProgress('OCR: '+m.status+' '+Math.round((m.progress||0)*100)+'%')});
    await worker.setParameters({tessedit_pageseg_mode:'3'});
-   for(let i of images.slice(0,5)){onProgress('Recognising image page '+i+'…');let p=await doc.getPage(i),v=p.getViewport({scale:1}),scale=Math.min(3,2400/Math.max(v.width,v.height)),viewport=p.getViewport({scale}),canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);try{await p.render({canvasContext:canvas.getContext('2d'),canvas,viewport}).promise;let {data}=await worker.recognize(canvas,{}, {text:true,tsv:true});text.push(data.text||'');records.push(...okokRows(parseOCRtsv(data.tsv)));}finally{canvas.width=canvas.height=1;p.cleanup();}}
+   for(let i of images.slice(0,5)){onProgress('Recognising image page '+i+'…');let p=await doc.getPage(i),v=p.getViewport({scale:1}),scale=Math.min(3.5,2500/Math.max(v.width,v.height)),viewport=p.getViewport({scale}),canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);try{await p.render({canvasContext:canvas.getContext('2d'),canvas,viewport}).promise;let {data}=await worker.recognize(canvas,{}, {text:true,tsv:true});text.push(data.text||'');records.push(...okokRows(parseOCRtsv(data.tsv),data.text));}finally{canvas.width=canvas.height=1;p.cleanup();}}
   }
-  return {text:text.join('\n'),pages:count,total:doc.numPages,records,method,limitedImages:images.length>5};
+  return {text:text.join('\n'),pages:count,total:doc.numPages,records:[...new Map(records.map(r=>[r.device+'|'+r.date,r])).values()].sort((a,b)=>b.date.localeCompare(a.date)),method,limitedImages:images.length>5};
  }finally{if(worker)await worker.terminate().catch(()=>{});await doc.destroy();}
 }
 if(typeof module!=='undefined')module.exports={extractScan,textLines,SCAN_FIELDS,evoltLayout,okokRows,parseOCRtsv,validDate};
+
+// Small, standards-compatible PDF report generator. All content is built locally
+// from confirmed readings; no external service or original report is uploaded.
+function bodyReportPDF(scans,generated){
+ const rows=[...scans].sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+ const ascii=v=>String(v??'').replace(/²/g,'2').replace(/·/g,'-').normalize('NFKD').replace(/[^\x20-\x7e]/g,'?');
+ const pdfText=v=>'('+ascii(v).replace(/([\\()])/g,'\\$1')+')';
+ const text=(x,y,size,v,bold=false,color='0.13 0.17 0.21')=>color+' rg BT /'+(bold?'F2':'F1')+' '+size+' Tf 1 0 0 1 '+x+' '+y+' Tm '+pdfText(v)+' Tj ET\n';
+ let pages=[];for(let i=0;i<Math.max(1,rows.length);i+=5)pages.push(rows.slice(i,i+5));
+ const total=pages.length,objects=['','<< /Type /Catalog /Pages 2 0 R >>','','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>','<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>'];
+ let ids=[];
+ pages.forEach((part,pi)=>{
+  let pageId=objects.length,streamId=pageId+1;ids.push(pageId);
+  let c='0.06 0.12 0.16 rg 0 743 595 99 re f\n'+text(40,795,25,'IRONLOG',true,'1 1 1')+text(40,768,13,'Body composition report',false,'0.83 0.90 0.92')+text(40,717,10,'Generated '+generated+' | '+rows.length+' confirmed reading'+(rows.length===1?'':'s'),false);
+  if(!part.length)c+=text(40,680,12,'No confirmed measurements have been saved.');
+  for(let [i,r] of part.entries()){let y=690-i*124;
+   c+='0.94 0.96 0.97 rg 40 '+(y-106)+' 515 115 re f\n'+text(52,y-8,12,String(r.date||'Unknown date')+' | '+String(r.device||'Unspecified scanner').slice(0,65),true);
+   SCAN_FIELDS.forEach((f,j)=>{let x=52+(j%3)*171,yy=y-32-Math.floor(j/3)*20,val=r[f.k];let label=({kg:'Weight',fat:'Body fat',fatMass:'Fat mass',lean:'Lean mass',muscle:'Skeletal muscle',water:'Body water',bmi:'BMI',bmr:'BMR',tee:'TEE',visceral:'Visceral fat'})[f.k]||f.label;
+    c+=text(x,yy,7.5,label+': '+(val==null?'Not recorded':String(Number(val.toFixed?val.toFixed(2):val))+' '+f.unit));
+   });
+  }
+  c+=text(40,38,8,'Scanner measurements are estimates. Compare readings from the same device.')+text(485,38,8,'Page '+(pi+1)+' / '+total);
+  objects.push('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents '+streamId+' 0 R >>','<< /Length '+c.length+' >>\nstream\n'+c+'endstream');
+ });
+ objects[2]='<< /Type /Pages /Count '+ids.length+' /Kids ['+ids.map(i=>i+' 0 R').join(' ')+'] >>';
+ let out='%PDF-1.4\n',offsets=[0];for(let i=1;i<objects.length;i++){offsets.push(out.length);out+=i+' 0 obj\n'+objects[i]+'\nendobj\n';}let xref=out.length;out+='xref\n0 '+objects.length+'\n0000000000 65535 f \n'+offsets.slice(1).map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size '+objects.length+' /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n';return out;
+}
+if(typeof module!=='undefined')module.exports.bodyReportPDF=bodyReportPDF;
