@@ -1,4 +1,4 @@
-# IronLog web preview 0.4
+# IronLog web preview 0.6
 Independent mobile-first workout and nutrition tracker. Logs remain on-device in localStorage (the version 0.1 storage key is retained). Export regularly.
 - 23 starter routines across categories and 127 built-in movements, with optional extended catalogue.
 - 126 approximate typical food reference entries per 100 g; calories, protein, total carbohydrates, fat and dietary fibre. Values are rounded estimates, not individually verified branded foods. References: USDA FoodData Central (https://fdc.nal.usda.gov/), Australian Food Composition Database (https://www.foodstandards.gov.au/science-data/food-nutrient-databases/afcd).
@@ -14,3 +14,5 @@ PDF.js 5.6.205 from Mozilla, Apache 2.0 license included in vendor/PDFJS-LICENSE
 - 0.4: Same-scanner body-composition dashboard with period selection, changes in kg / percentage points and line charts; no cross-device trend. On-device Apple Health export.zip / export.xml sleep import (last 30/90/365 days, XML limit 250 MB). Overlapping asleep intervals are unioned; in-bed and awake excluded. Only daily sleep totals are saved. Auto-sync requires native HealthKit.
 
 - 0.5: all recorded dates and all scanners shown by default; separate device-specific lines, scrollable every-date axis, per-metric table and counts. Multi-reading PDFs can be confirmed and saved as a batch; existing same-date records preserved.
+
+- 0.6: drinks measured in mL, protein powders in grams, shake recipe builder with editable scoop size and ingredient totals, and label-based per-100 mL/g or per-serving calculations accepting kcal or kJ. Beverage values are intentionally rough estimates; exact brands differ. Powder ranges informed by Australian manufacturer nutrition labels; generic juice/milk entries are not verified individual brands.
