@@ -27,3 +27,6 @@ Upper/lower plus push/pull/legs, with two rest days, rep ranges and RPE targets,
 
 ## v1.0 Coach, profile and muscle map
 User-controlled ChatGPT prompt copy/open handoff (no embedded AI API), local JSON plan validation/import, profile photo and adaptive themes, interactive original front/back schematic of weekly direct exercise sets with approximate indirect exposure, weekly insights, full JSON and category-specific CSV save/share exports. No personal data uploaded by the preview.
+
+## v1.1 Advanced preview
+Opt-in history/RPE-based progression, PRs, flexible weekly calendar, alternative exercise suggestions, plate and dictated/typed set entry, editable local progress photos, weekly report and check-in readiness, nutrition label OCR and user-reviewed ChatGPT/photo and product barcode lookup, scan training context, rotatable schematic 3D map, encrypted local backup and restore, foreground reminders and calendar file export. Apple Watch, live HealthKit, Live Activities, automatic cloud sync, direct AI/photo recognition need the native app or a secure service; not enabled in this static preview.
