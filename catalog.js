@@ -1,11 +1,11 @@
 // Generic exercise names and built-in starter routines. External demonstrations and metadata
 // are attributed separately to the Open Exercises Dataset, CC BY 4.0.
 const GROUPS={
- Chest:['Bench press|Barbell','Incline bench press|Barbell','Decline bench press|Barbell','Dumbbell bench press|Dumbbell','Incline dumbbell press|Dumbbell','Dumbbell fly|Dumbbell','Cable crossover|Cable','Pec deck|Machine','Chest press|Machine','Push-up|Bodyweight','Incline push-up|Bodyweight','Chest dip|Bodyweight','Close-grip bench press|Barbell'],
- Back:['Lat pulldown|Cable','Close-grip lat pulldown|Cable','Seated cable row|Cable','Wide-grip cable row|Cable','Barbell row|Barbell','Pendlay row|Barbell','Dumbbell row|Dumbbell','Chest-supported row|Dumbbell','T-bar row|Machine','Pull-up|Bodyweight','Chin-up|Bodyweight','Assisted pull-up|Machine','Straight-arm pulldown|Cable','Deadlift|Barbell','Back extension|Bodyweight'],
- Shoulders:['Shoulder press|Dumbbell','Barbell overhead press|Barbell','Machine shoulder press|Machine','Arnold press|Dumbbell','Lateral raise|Dumbbell','Cable lateral raise|Cable','Front raise|Dumbbell','Reverse fly|Dumbbell','Reverse pec deck|Machine','Face pull|Cable','Upright row|Barbell','Dumbbell shrug|Dumbbell','Barbell shrug|Barbell'],
+ Chest:['Bench press|Barbell','Incline bench press|Barbell','Decline bench press|Barbell','Dumbbell bench press|Dumbbell','Incline dumbbell press|Dumbbell','Dumbbell fly|Dumbbell','Cable crossover|Cable','Cable chest fly|Cable','Pec deck|Machine','Chest press|Machine','Push-up|Bodyweight','Incline push-up|Bodyweight','Chest dip|Bodyweight','Close-grip bench press|Barbell'],
+ Back:['Lat pulldown|Cable','Wide-grip lat pulldown|Cable','Close-grip lat pulldown|Cable','Seated cable row|Cable','Wide-grip cable row|Cable','Barbell row|Barbell','Pendlay row|Barbell','Dumbbell row|Dumbbell','Chest-supported row|Dumbbell','T-bar row|Machine','Pull-up|Bodyweight','Chin-up|Bodyweight','Assisted pull-up|Machine','Straight-arm pulldown|Cable','Deadlift|Barbell','Back extension|Bodyweight'],
+ Shoulders:['Shoulder press|Dumbbell','Seated dumbbell press|Dumbbell','Barbell overhead press|Barbell','Machine shoulder press|Machine','Arnold press|Dumbbell','Lateral raise|Dumbbell','Cable lateral raise|Cable','Front raise|Dumbbell','Reverse fly|Dumbbell','Reverse pec deck|Machine','Face pull|Cable','Upright row|Barbell','Dumbbell shrug|Dumbbell','Barbell shrug|Barbell'],
  Biceps:['Dumbbell curl|Dumbbell','Hammer curl|Dumbbell','Barbell curl|Barbell','EZ-bar curl|Barbell','Incline dumbbell curl|Dumbbell','Preacher curl|Machine','Cable curl|Cable','Concentration curl|Dumbbell','Reverse curl|Barbell','Spider curl|Dumbbell'],
- Triceps:['Triceps pushdown|Cable','Rope pushdown|Cable','Overhead cable extension|Cable','Overhead dumbbell extension|Dumbbell','Skull crusher|Barbell','Triceps kickback|Dumbbell','Bench dip|Bodyweight','Triceps dip|Bodyweight','Diamond push-up|Bodyweight'],
+ Triceps:['Triceps pushdown|Cable','Rope pushdown|Cable','Overhead cable extension|Cable','Overhead rope triceps extension|Cable','Overhead dumbbell extension|Dumbbell','Skull crusher|Barbell','Triceps kickback|Dumbbell','Bench dip|Bodyweight','Triceps dip|Bodyweight','Diamond push-up|Bodyweight'],
  Quadriceps:['Squat|Barbell','Front squat|Barbell','Goblet squat|Dumbbell','Leg press|Machine','Hack squat|Machine','Leg extension|Machine','Bulgarian split squat|Dumbbell','Forward lunge|Dumbbell','Reverse lunge|Dumbbell','Step-up|Dumbbell','Bodyweight squat|Bodyweight','Wall sit|Bodyweight'],
  Hamstrings:['Romanian deadlift|Barbell','Dumbbell Romanian deadlift|Dumbbell','Leg curl|Machine','Lying leg curl|Machine','Seated leg curl|Machine','Nordic hamstring curl|Bodyweight','Stiff-leg deadlift|Barbell','Good morning|Barbell'],
  Glutes:['Hip thrust|Barbell','Glute bridge|Bodyweight','Cable kickback|Cable','Hip abduction|Machine','Hip adduction|Machine','Sumo deadlift|Barbell','Cable pull-through|Cable','Single-leg glute bridge|Bodyweight','Kettlebell swing|Kettlebell'],
@@ -42,7 +42,22 @@ const PRESET_DATA=[
  ['Cardio & mobility','Core & mobility','Timed and rep-based movements','Plank;Side plank;Cat-cow;Hip flexor stretch;Thoracic rotation'],
  ['Cardio & mobility','Recovery mobility','Gentle mobility','Hip flexor stretch;Hamstring stretch;Calf stretch;Chest stretch;Child pose']
 ];
-const PRESETS=PRESET_DATA.map((r,i)=>({id:'p'+i,category:r[0],name:r[1],tag:r[2],moves:r[3].split(';')}));
+// Reusable, non-personal five-day baseline template. Actual loads and logs stay on device.
+const FIVE_DAY_CATEGORY='5-day training plan';
+const targetMove=(name,count,low,high,effort,rest,perSide=false,note='')=>({name,restSeconds:rest,targetRepsMin:low,targetRepsMax:high,targetRpe:effort,perSide,note,sets:Array.from({length:count},()=>({reps:low}))});
+const FIVE_DAY_PRESETS=[
+ {id:'five-upper',name:'Day 1 · Upper',tag:'Monday · Chest, back, shoulders and arms',moves:[
+  targetMove('Bench press',3,6,8,8,150),targetMove('Barbell row',3,8,10,8,150),targetMove('Seated dumbbell press',3,8,10,8,120),targetMove('Wide-grip lat pulldown',3,8,12,8,120),targetMove('Barbell curl',2,8,12,8,90),targetMove('Triceps pushdown',2,10,15,8,90)]},
+ {id:'five-lower',name:'Day 2 · Lower',tag:'Tuesday · Quads, hamstrings, calves and core',moves:[
+  targetMove('Squat',3,6,8,7.5,180),targetMove('Romanian deadlift',3,8,10,7.5,150),targetMove('Leg press',2,10,12,8,120),targetMove('Seated leg curl',3,10,12,8,90),targetMove('Standing calf raise',3,10,15,8,90),targetMove('Cable crunch',3,10,15,8,60)]},
+ {id:'five-push',name:'Day 3 · Push',tag:'Thursday · Chest, side delts and triceps',moves:[
+  targetMove('Incline dumbbell press',3,8,10,8,120),targetMove('Chest press',3,10,12,8,120),targetMove('Cable chest fly',2,12,15,8.5,90),targetMove('Lateral raise',4,12,20,8.5,60),targetMove('Overhead rope triceps extension',3,10,15,8.5,90)]},
+ {id:'five-pull',name:'Day 4 · Pull',tag:'Friday · Back, rear delts and biceps',moves:[
+  targetMove('Pull-up',3,6,10,8,150,false,'Use band or machine assistance if you cannot complete six controlled repetitions.'),targetMove('Chest-supported row',3,8,12,8,120),targetMove('Seated cable row',2,10,12,8,120),targetMove('Face pull',3,12,20,8,60),targetMove('Incline dumbbell curl',3,10,12,8.5,90),targetMove('Hammer curl',2,10,12,8.5,90)]},
+ {id:'five-legs',name:'Day 5 · Legs',tag:'Saturday · Glutes, quads, hamstrings and calves',moves:[
+  targetMove('Hip thrust',3,8,12,8,120),targetMove('Bulgarian split squat',3,8,12,7.5,120,true),targetMove('Leg extension',3,10,15,8.5,90),targetMove('Lying leg curl',3,10,15,8.5,90),targetMove('Standing calf raise',3,10,15,8.5,90)]}
+].map(p=>({...p,category:FIVE_DAY_CATEGORY}));
+const PRESETS=[...FIVE_DAY_PRESETS,...PRESET_DATA.map((r,i)=>({id:'p'+i,category:r[0],name:r[1],tag:r[2],moves:r[3].split(';')}))];
 // Approximate typical edible portions per 100 g, rounded; not a verified branded-food database.
 // Values ordered kcal, protein, carbohydrates, fat, dietary fibre.
 const FOOD_GROUPS={

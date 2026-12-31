@@ -21,3 +21,6 @@ PDF.js 5.6.205 from Mozilla, Apache 2.0 license included in vendor/PDFJS-LICENSE
 
 ## v0.8 Live workout
 Planned sets, editable load/reps/time and optional RPE, explicit completion and undo, elapsed and per-exercise rest timers, previous loads, exercise notes and history, swaps, reordering, and paired supersets. Only completed sets contribute to history and progression; reusable routines preserve the planned set template. Legacy logged sets remain completed.
+
+## v0.9 Five-day training plan
+Upper/lower plus push/pull/legs, with two rest days, rep ranges and RPE targets, exercise-specific rest, local weekly progress, and reviewable prescriptions. No personal workout logs or loads are published.
