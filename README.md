@@ -12,3 +12,5 @@ Exercise animations (unchanged local copies) and extended data from Open Exercis
 PDF.js 5.6.205 from Mozilla, Apache 2.0 license included in vendor/PDFJS-LICENSE.txt. Tesseract.js 7.0.0 and Tesseract.js-core (Apache 2.0) and English traineddata from Debian, licenses in vendor/ocr.
 
 - 0.4: Same-scanner body-composition dashboard with period selection, changes in kg / percentage points and line charts; no cross-device trend. On-device Apple Health export.zip / export.xml sleep import (last 30/90/365 days, XML limit 250 MB). Overlapping asleep intervals are unioned; in-bed and awake excluded. Only daily sleep totals are saved. Auto-sync requires native HealthKit.
+
+- 0.5: all recorded dates and all scanners shown by default; separate device-specific lines, scrollable every-date axis, per-metric table and counts. Multi-reading PDFs can be confirmed and saved as a batch; existing same-date records preserved.
