@@ -30,3 +30,6 @@ User-controlled ChatGPT prompt copy/open handoff (no embedded AI API), local JSO
 
 ## v1.1 Advanced preview
 Opt-in history/RPE-based progression, PRs, flexible weekly calendar, alternative exercise suggestions, plate and dictated/typed set entry, editable local progress photos, weekly report and check-in readiness, nutrition label OCR and user-reviewed ChatGPT/photo and product barcode lookup, scan training context, rotatable schematic 3D map, encrypted local backup and restore, foreground reminders and calendar file export. Apple Watch, live HealthKit, Live Activities, automatic cloud sync, direct AI/photo recognition need the native app or a secure service; not enabled in this static preview.
+
+## v1.1.1 — My gym plan
+The included five-day weekly routine can be pinned to My routines on each device. The #my-plan link opens and pins it without creating duplicate routines or modifying existing calendars, completed sessions or active workouts. No personal data is included in the link.
