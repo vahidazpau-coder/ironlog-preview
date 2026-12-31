@@ -11,7 +11,6 @@ const KEY='ironlog-preview-v1', newDB=()=>({sessions:[],meals:[],scans:[],checks
 let db=newDB(),storageOK=true;
 try{const saved=localStorage.getItem(KEY);if(saved){const parsed=JSON.parse(saved);db={...newDB(),...parsed};}localStorage.setItem(KEY,JSON.stringify(db));}catch{storageOK=false;}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch{storageOK=false;notify('Local storage unavailable. Export before closing.');}}
-if(db.active)for(const m of db.active.moves||[])if(!m.mode&&m.sets?.some(v=>v.reps!=null))m.mode='reps';
 let page='home',sub='',mealDay=day(),selection='',period=30,metricKind='volume',exerciseKind='weight',toastTimer,exerciseGroup='All',equipmentGroup='All',query='',routineGroup='All',foodQuery='',foodGroup='All',foodChoice=-1,foodWeight='',foodManual=false,foodSlot='Lunch',mealDate=day(),scanDraft={},scanText='',scanMessage='',scanBusy=false,scanSources={},scanDate=day(),scanDevice='',scanRecords=[],scanRecordIndex=0,scanMethod='',addToActive=false,mediaState='idle',remoteExercises=[],visibleCount=32,detailName='';
 const DEMO_BASE='https://laurentwu.github.io/open-exercises-dataset/';
 const localDemos={'Bench press':'barbell-bench-press','Push-up':'push-up','Plank':'plank','Deadlift':'barbell-deadlift','Lateral raise':'dumbbell-lateral-raise','Lat pulldown':'lat-pulldown'};
@@ -33,7 +32,7 @@ const tabs=[['home','Today','⌂'],['train','Training','▥'],['food','Nutrition
 const icons={home:'<path d="M3 10 12 3l9 7v10H4V10"/><path d="M9 20v-6h6v6"/>',train:'<path d="M6 8v8M3 10v4M18 8v8M21 10v4M6 12h12"/>',food:'<path d="M5 3v7a3 3 0 0 0 6 0V3M8 3v17M16 3c-2 3-3 6-3 10h5M18 3v17"/>',progress:'<path d="M3 3v18h18M7 15l5-6 4 3 5-7"/>',more:'<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'};
 const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+icons[k]+'</svg>';
 function notify(t){$('toast').textContent=t;$('toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').style.display='none',4000)}
-function nav(to){page=to;sub='';render(true)}
+function nav(to){page=to;sub='';swapMoveId='';detailFromWorkout=false;render(true)}
 function head(title,desc=''){return '<h1>'+esc(title)+'</h1>'+(desc?'<p class="sub">'+esc(desc)+'</p>':'<div style="height:15px"></div>')}
 function sec(title,right=''){return '<div class="section"><h2>'+esc(title)+'</h2><span>'+esc(right)+'</span></div>'}
 function btn(label,action,cls=''){return '<button type="button" class="'+cls+'" data-action="'+esc(action)+'">'+esc(label)+'</button>'}
@@ -41,9 +40,9 @@ function metric(label,value,unit=''){return '<div class="metric-box"><div class=
 function no(t){return '<div class="empty">'+esc(t)+'</div>'}
 function selectOpts(items,value){return items.map(v=>'<option '+(v===value?'selected':'')+'>'+esc(v)+'</option>').join('')}
 function card(title,html,cls=''){return '<section class="card '+cls+'">'+(title?'<h2>'+esc(title)+'</h2>':'')+html+'</section>'}
-function volume(s){return (s.moves||[]).reduce((a,m)=>a+(m.sets||[]).reduce((b,v)=>b+n(v.kg)*n(v.reps),0),0)}
-function reps(s){return (s.moves||[]).reduce((a,m)=>a+(m.sets||[]).reduce((b,v)=>b+n(v.reps),0),0)}
-function setCount(s){return (s.moves||[]).reduce((a,m)=>a+(m.sets||[]).length,0)}
+function volume(s){return (s.moves||[]).reduce((a,m)=>a+completedSets(m).reduce((b,v)=>b+n(v.kg)*n(v.reps),0),0)}
+function reps(s){return (s.moves||[]).reduce((a,m)=>a+completedSets(m).reduce((b,v)=>b+n(v.reps),0),0)}
+function setCount(s){return (s.moves||[]).reduce((a,m)=>a+completedSets(m).length,0)}
 function duration(s){return s.durationMin!=null?n(s.durationMin):s.end&&s.start?Math.max(0,(s.end-s.start)/60000):0;}
 function recent(days=7){const dt=new Date();dt.setDate(dt.getDate()-days+1);return db.sessions.filter(s=>s.date>=day(dt)&&s.date<=day())}
 function meals(d){return db.meals.filter(m=>m.date===d)}
@@ -65,26 +64,101 @@ function training(){if(sub==='library')return library();if(sub==='detail')return
  sec('Workout routines',PRESETS.length+' starter routines')+'<label class="filter-label">Routine category<select id="routineGroup">'+selectOpts(groups,routineGroup)+'</select></label>'+
  [...new Set(list.map(p=>p.category))].map(g=>sec(g)+'<div class="card compact">'+list.filter(p=>p.category===g).map(routineRow).join('')+'</div>').join('')+
  sec('My routines')+(db.routines.length?'<div class="card compact">'+db.routines.map(routineRow).join('')+'</div>':no('Save a finished workout as a reusable routine.'));}
-function library(){let groups=['All',...Object.keys(GROUPS),'Other'];return head('Exercise library',addToActive?'Choose exercises for your active workout.':'Find movements by muscle, equipment or name.')+
+function library(){let groups=['All',...Object.keys(GROUPS),'Other'];return head(swapMoveId?'Swap exercise':'Exercise library',swapMoveId?'Choose a replacement movement. Completed sets are preserved.':addToActive?'Choose exercises for your active workout.':'Find movements by muscle, equipment or name.')+
  '<div class="row">'+btn('‹ Back','trainback','ghost')+(db.active?btn('Active workout','trainback','small'):'')+'</div>'+
  '<label>Search exercises<input id="exerciseSearch" type="search" placeholder="e.g. incline press" value="'+esc(query)+'"></label><div class="grid"><label>Muscle group<select id="exerciseGroup">'+selectOpts(groups,exerciseGroup)+'</select></label><label>Equipment<select id="equipmentGroup">'+selectOpts(['All','Barbell','Dumbbell','Cable','Machine','Bodyweight','Kettlebell','Band','Other'],equipmentGroup)+'</select></label></div>'+
  '<div id="libraryStatus" class="note"></div><div id="libraryRows"></div><form id="customExerciseForm" class="card"><label>Custom exercise<input name="name" required maxlength="100" placeholder="Exercise name"></label><button class="full">Add custom exercise to workout</button></form><div class="note">Animations and extended exercise data: <a href="https://github.com/laurentwu/open-exercises-dataset" target="_blank" rel="noopener">Open Exercises Dataset</a> by Laurent Wu, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Data is adapted for categories. Some exercises have no licensed animation.</div>';}
 function updateLibraryRows(){if(!$('libraryRows'))return;let all=allExercises(),q=norm(query),list=all.filter(x=>(exerciseGroup==='All'||x.group===exerciseGroup)&&(equipmentGroup==='All'||x.equipment===equipmentGroup)&&(!q||norm(x.name).includes(q)||x.remote?.aliases?.some(a=>norm(a).includes(q))));$('libraryStatus').textContent=list.length+' matches · '+all.length+' available'+(mediaState==='loading'?' · Loading extended library…':mediaState==='offline'?' · Built-in catalogue available; extended library not loaded':'');
- $('libraryRows').innerHTML=list.length?'<div class="card compact">'+list.slice(0,visibleCount).map(x=>'<div class="list-row"><div class="grow"><h3>'+esc(x.name)+'</h3><p>'+esc(x.group)+' · '+esc(x.equipment)+'</p></div>'+btn(mediaLabel(x.name),'exercise:'+encodeURIComponent(x.name),'small ghost')+(db.active?btn('+','addexercise:'+encodeURIComponent(x.name),'small primary'):'')+'</div>').join('')+'</div>'+(list.length>visibleCount?btn('Show more exercises','loadmore','full action'):''):no('No matches. Try another search or filter.');
+ $('libraryRows').innerHTML=list.length?'<div class="card compact">'+list.slice(0,visibleCount).map(x=>'<div class="list-row"><div class="grow"><h3>'+esc(x.name)+'</h3><p>'+esc(x.group)+' · '+esc(x.equipment)+'</p></div>'+btn(mediaLabel(x.name),'exercise:'+encodeURIComponent(x.name),'small ghost')+(db.active?btn(swapMoveId?'Swap':'+','addexercise:'+encodeURIComponent(x.name),'small primary'):'')+'</div>').join('')+'</div>'+(list.length>visibleCount?btn('Show more exercises','loadmore','full action'):''):no('No matches. Try another search or filter.');
 }
-function exerciseDetail(){let r=remoteInfo(detailName),base=findExercise(detailName),url=demoUrl(detailName);let fallback='https://www.youtube.com/results?search_query='+encodeURIComponent(detailName+' exercise form tutorial');return head(detailName,base.group+' · '+base.equipment)+btn('‹ Library','library','ghost')+
+function exerciseDetail(){let r=remoteInfo(detailName),base=findExercise(detailName),url=demoUrl(detailName);let fallback='https://www.youtube.com/results?search_query='+encodeURIComponent(detailName+' exercise form tutorial');return head(detailName,base.group+' · '+base.equipment)+btn(detailFromWorkout?'‹ Workout':'‹ Library',detailFromWorkout?'trainback':'library','ghost')+
  card('Technique demonstration',(url?'<img class="demo" src="'+esc(url)+'" alt="'+esc(detailName)+' demonstration" referrerpolicy="no-referrer" id="exerciseDemo"><div id="demoError" class="note" hidden>Animation could not load. Use the technique video link below.</div>':'<div class="empty">'+(mediaState==='loading'?'Loading demonstration catalogue…':'No verified licensed animation is currently available for this movement.')+'</div>')+'<a class="link-button" href="'+esc(fallback)+'" target="_blank" rel="noopener noreferrer">Find technique videos</a><p class="note">External results are not individually vetted. Use controlled form and ask a qualified trainer if unsure.</p>')+
  (r&&Array.isArray(r.steps)&&r.steps.length?card('How to perform', '<ol class="steps">'+r.steps.slice(0,10).map(x=>'<li>'+esc(typeof x==='string'?x:x.text||'')+'</li>').join('')+'</ol>'):'')+
  (r&&Array.isArray(r.tips)&&r.tips.length?card('Technique tips','<ul class="steps">'+r.tips.slice(0,8).map(x=>'<li>'+esc(typeof x==='string'?x:x.text||'')+'</li>').join('')+'</ul>'):'')+
- btn(db.active?'＋ Add to workout':'Start a workout with this exercise','addexercise:'+encodeURIComponent(detailName),'full primary')+
+ (detailFromWorkout?'':btn(swapMoveId?'Swap to this exercise':db.active?'＋ Add to workout':'Start a workout with this exercise','addexercise:'+encodeURIComponent(detailName),'full primary'))+
  '<p class="note">Animation and extended instructions: <a href="https://github.com/laurentwu/open-exercises-dataset" target="_blank" rel="noopener">Open Exercises Dataset</a> by Laurent Wu · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Local animations copied unchanged; categories adapted.</p>';}
-function activeWorkout(){let s=db.active;return head(s.name,'Active workout')+
- '<div class="card session-summary"><div class="statsgrid">'+metric('Elapsed','00:00','')+metric('Rest','Ready','')+metric('Volume',fmt(volume(s)),'kg × reps')+metric('Sets',setCount(s),'logged')+'</div><div class="quickgrid">'+btn('Start 90s rest','rest','small')+btn('＋ Add exercise','addlibrary','primary small')+'</div></div>'+
- s.moves.map((m,i)=>{let timed=(m.mode||findExercise(m.name).mode)==='time';return card('', '<div class="row"><div><h3>'+esc(m.name)+'</h3><p class="note">'+esc(findExercise(m.name).group)+'</p></div>'+btn(mediaLabel(m.name),'exercise:'+encodeURIComponent(m.name),'small ghost')+btn('Remove','remmove:'+i,'small danger')+'</div><div class="set-list"><div class="set-row set-head"><span>SET</span><span>'+(timed?'KG (optional)':'KG')+'</span><span>'+(timed?'SECONDS':'REPS')+'</span><span></span></div>'+m.sets.map((v,j)=>'<div class="set-row"><span>'+(j+1)+'</span><input aria-label="'+esc(m.name)+' set '+(j+1)+' weight" type="number" inputmode="decimal" min="0" max="2000" step=".1" data-set="'+i+','+j+',kg" value="'+esc(v.kg??0)+'"><input aria-label="'+esc(m.name)+' set '+(j+1)+' '+(timed?'seconds':'reps')+'" type="number" inputmode="numeric" min="1" max="'+(timed?86400:999)+'" step="1" data-set="'+i+','+j+','+(timed?'seconds':'reps')+'" value="'+esc(timed?(v.seconds??30):(v.reps??8))+'">'+btn('×','remset:'+i+','+j,'small danger')+'</div>').join('')+'</div>'+btn('＋ Log set','addset:'+i,'action full'));}).join('')+
- (!s.moves.length?no('Add exercises to your workout.'): '')+btn('＋ Add exercise from library','addlibrary','full')+
- card('Finish workout','<label>Workout name<input id="sessionname" maxlength="60" value="'+esc(s.name)+'"></label><label>Duration override (minutes, optional)<input type="number" id="durationOverride" min="0.1" max="1440" step=".1" placeholder="Use elapsed timer" value="'+esc(s.durationMin??'')+'"></label><div class="grid"><label>Avg. heart rate (BPM)<input type="number" id="heartRate" min="1" max="250" placeholder="Optional" value="'+esc(s.hr??'')+'"></label><label>Active calories (kcal)<input type="number" id="activeEnergy" min="0" max="10000" placeholder="Optional" value="'+esc(s.energy??'')+'"></label></div><p class="note">Enter Apple Watch summary values manually. Live Watch data requires the native app.</p><label class="checklabel"><input type="checkbox" id="saveRoutine">Save as a reusable routine</label>'+btn('Finish & save workout','finish','primary full'))+btn('Discard active workout','discard','danger full');}
-function start(id){if(db.active){nav('train');return}let p=[...PRESETS,...db.routines].find(x=>x.id===id);db.active={id:uid(),name:p?p.name:'New workout',date:day(),start:Date.now(),moves:(p?p.moves:[]).map(name=>({name,mode:findExercise(name).mode,sets:[]}))};db.restUntil=0;save();nav('train')}
-function addExercise(name){if(!db.active)start('empty');if(!name.trim())return;db.active.moves.push({name:name.trim().slice(0,100),mode:findExercise(name).mode,sets:[]});save();notify(name+' added');nav('train');}
+// Set state is explicitly planned vs completed. Legacy saved sets remain completed.
+let openMoveId='',noteMoveId='',histMoveId='',swapMoveId='',detailFromWorkout=false;
+function completedSets(m){return (m.sets||[]).filter(v=>v.done!==false);}
+function plannedCount(s){return (s.moves||[]).reduce((a,m)=>a+(m.sets||[]).length,0);}
+function workoutMode(m){return m.mode||findExercise(m.name).mode;}
+function lastExerciseSets(name){let sessions=db.sessions.slice().sort((a,b)=>(b.end||0)-(a.end||0));for(let s of sessions){let sets=(s.moves||[]).filter(m=>norm(m.name)===norm(name)).flatMap(completedSets);if(sets.length)return sets;}return [];}
+function defaultRest(name){let e=findExercise(name);return e.mode==='time'?60:['Biceps','Triceps','Calves','Forearms','Core'].includes(e.group)?90:120;}
+function plannedSet(m,j,configured=null){
+ let timed=workoutMode(m)==='time',e=findExercise(m.name),last=lastExerciseSets(m.name),p=last[j]||last.at(-1),template=configured||{};
+ let kg=template.kg??p?.kg??(timed||e.equipment==='Bodyweight'?0:null);
+ let v=timed?{kg,seconds:template.seconds??p?.seconds??30}:{kg,reps:template.reps??p?.reps??8};
+ return {...v,rpe:template.rpe??null,done:false};
+}
+function plannedMove(config,overrideCount){
+ let p=typeof config==='string'?{name:config}:config,m={id:uid(),name:p.name,mode:p.mode||findExercise(p.name).mode,restSeconds:p.restSeconds??defaultRest(p.name),note:p.note||'',superset:p.superset||'',sets:[]};
+ let count=overrideCount??(Array.isArray(p.sets)&&p.sets.length?p.sets.length:m.mode==='time'?1:3);
+ for(let j=0;j<count;j++)m.sets.push(plannedSet(m,j,p.sets?.[j]));return m;
+}
+function migrateActive(){
+ let s=db.active;if(!s)return;
+ s.moves=s.moves||[];for(let m of s.moves){m.id=m.id||uid();m.mode=m.mode||(m.sets?.some(v=>v.seconds!=null)?'time':findExercise(m.name).mode);m.restSeconds=Number.isFinite(m.restSeconds)?m.restSeconds:defaultRest(m.name);m.note=m.note||'';m.superset=m.superset||'';m.sets=m.sets||[];for(let v of m.sets){if(v.done==null)v.done=true;if(v.rpe===undefined)v.rpe=null;}}
+ s.planVersion=2;save();
+}
+function prettyTime(sec){sec=Math.max(0,Math.floor(n(sec)));return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0');}
+function currentMove(s){return s.moves.find(m=>m.id===openMoveId)||s.moves.find(m=>m.sets.some(v=>v.done===false))||s.moves[0];}
+function selectMove(m){openMoveId=m?.id||'';if(m){noteMoveId='';histMoveId='';}}
+function startRest(seconds,name){let duration=Math.max(0,Math.min(1800,n(seconds)));db.restUntil=duration?Date.now()+duration*1000:0;db.restOwner=duration?name:'';db.restDuration=duration;}
+function doneSetValid(m,v){
+ if(!v)return false;let timed=workoutMode(m)==='time';
+ let kgOK=(timed&&v.kg==null)||typeof v.kg==='number'&&Number.isFinite(v.kg)&&v.kg>=0&&v.kg<=2000;
+ let val=timed?v.seconds:v.reps,max=timed?86400:999;
+ return kgOK&&Number.isInteger(val)&&val>=1&&val<=max&&(v.rpe==null||Number.isFinite(v.rpe)&&v.rpe>=1&&v.rpe<=10);
+}
+function finishSet(i,j){
+ const s=db.active,m=s?.moves[i],v=m?.sets[j];if(!v)return;
+ if(v.done!==false){v.done=false;delete v.completedAt;save();render(false);notify('Set unchecked.');return;}
+ if(!doneSetValid(m,v))return notify('Enter a valid load and '+(workoutMode(m)==='time'?'duration':'repetition count')+'; RPE is optional (1–10).');
+ if(v.kg==null&&workoutMode(m)==='time')v.kg=0;
+ v.done=true;v.completedAt=Date.now();
+ let partner=m.superset?s.moves.find(x=>x.id!==m.id&&x.superset===m.superset):null;
+ // A linked pair is a logging convenience. Rest starts after both matching
+ // set numbers are completed; the user can always start or skip rest manually.
+ if(partner&&partner.sets[j]?.done===false){startRest(0,'');selectMove(partner);}
+ else {startRest(m.restSeconds,m.name);if(!m.sets.some(x=>x.done===false)){let next=s.moves.slice(i+1).find(x=>x.sets.some(y=>y.done===false))||s.moves.find(x=>x.sets.some(y=>y.done===false));selectMove(next||m);}}
+ save();render(false);notify('Set '+(j+1)+' completed.');
+}
+function moveHistory(m){let rows=db.sessions.filter(s=>s.moves.some(x=>norm(x.name)===norm(m.name)&&completedSets(x).length)).slice(0,5);
+ return rows.length?'<div class="workout-history">'+rows.map(s=>'<div class="past-session"><strong>'+esc(df(s.date)+' · '+s.name)+'</strong><p class="note">'+s.moves.filter(x=>norm(x.name)===norm(m.name)).flatMap(completedSets).map((v,i)=>esc('Set '+(i+1)+': '+fmt(v.kg)+' kg × '+(v.seconds!=null?fmt(v.seconds)+' s':fmt(v.reps)+' reps')+(v.rpe!=null?' · RPE '+fmt(v.rpe):''))).join(' · ')+'</p></div>').join('')+'</div>':no('No previous completed sets for this exercise.');}
+function oldSetDisplay(m,j){let v=lastExerciseSets(m.name)[j];return v?(fmt(v.kg)+' kg × '+(v.seconds!=null?fmt(v.seconds)+' s':fmt(v.reps))):'—';}
+function groupTitle(m,s){if(!m.superset)return '';let partner=s.moves.find(x=>x.id!==m.id&&x.superset===m.superset);return partner?'Paired with '+partner.name:'';}
+function buildWorkoutExercise(m,i,s,selected){
+ let timed=workoutMode(m)==='time',done=completedSets(m).length,total=m.sets.length,opened=selected?.id===m.id,linked=groupTitle(m,s),group=findExercise(m.name).group;
+ let header='<div class="workout-move-head"><button class="move-toggle" data-action="toggleMove:'+esc(m.id)+'" aria-expanded="'+opened+'"><span class="move-number">'+(i+1)+'</span><span class="move-name"><strong>'+esc(m.name)+'</strong><small>'+esc(group+' · rest '+prettyTime(m.restSeconds))+'</small>'+(linked?'<small class="superset-label">'+esc(linked)+'</small>':'')+'</span><span class="set-status">'+done+'/'+total+'<small>'+(done===total&&total?'Done':opened?'Open':'Expand')+'</small></span></button></div>';
+ if(!opened)return '<section class="workout-move '+(done===total&&total?'finished-move':'')+'">'+header+'</section>';
+ let setList='<div class="workout-table"><div class="workout-set workout-set-head"><span>#</span><span>kg</span><span>'+ (timed?'sec':'reps')+'</span><span>RPE</span><span>Done</span><span></span></div>'+m.sets.map((v,j)=>{
+  let d=v.done!==false,prev=oldSetDisplay(m,j);return '<div class="set-entry '+(d?'set-completed':'')+'"><div class="workout-set"><span class="set-number">'+(j+1)+'</span><input title="Weight in kg" aria-label="'+esc(m.name)+' set '+(j+1)+' weight in kg" type="number" min="0" max="2000" step=".1" inputmode="decimal" data-set="'+i+','+j+',kg" value="'+esc(v.kg??'')+'" placeholder="'+(timed?'0':'—')+'" '+(d?'readonly':'')+'><input aria-label="'+esc(m.name)+' set '+(j+1)+(timed?' seconds':' reps')+'" type="number" min="1" max="'+(timed?86400:999)+'" step="1" inputmode="numeric" data-set="'+i+','+j+','+(timed?'seconds':'reps')+'" value="'+esc(timed?(v.seconds??''):(v.reps??''))+'" '+(d?'readonly':'')+'><input aria-label="Optional RPE for set '+(j+1)+'" type="number" min="1" max="10" step=".5" inputmode="decimal" data-set="'+i+','+j+',rpe" value="'+esc(v.rpe??'')+'" placeholder="—" '+(d?'readonly':'')+'><button class="set-done '+(d?'checked':'')+'" data-action="completeSet:'+i+','+j+'" aria-label="'+(d?'Uncheck':'Complete')+' set '+(j+1)+'" aria-pressed="'+d+'">'+(d?'✓':'□')+'</button><button class="set-delete" data-action="remset:'+i+','+j+'" aria-label="Remove set '+(j+1)+'">×</button></div><div class="previous-set">Last time: '+esc(prev)+'</div></div>';
+ }).join('')+'</div>';
+ return '<section class="workout-move expanded">'+header+'<div class="workout-move-body"><div class="row move-rest"><label>Rest between sets (seconds)<input type="number" min="0" max="1800" step="5" inputmode="numeric" data-rest-id="'+esc(m.id)+'" value="'+esc(m.restSeconds)+'"></label>'+btn('Start rest','moveRest:'+i,'small')+'</div>'+setList+btn('＋ Add planned set','addset:'+i,'full action')+
+  '<div class="workout-toolgrid">'+btn('Technique','workoutTechnique:'+encodeURIComponent(m.name),'small ghost')+btn('Swap','swapMove:'+i,'small')+btn('Notes','moveNote:'+m.id,'small')+btn('History','moveHist:'+m.id,'small')+btn(m.superset?'Unlink pair':'Pair next','superset:'+i,'small')+btn('Move ↑','moveOrder:'+i+',-1','small')+btn('Move ↓','moveOrder:'+i+',1','small')+btn('Remove','remmove:'+i,'small danger')+'</div>'+
+  (noteMoveId===m.id?'<label>Exercise notes<textarea data-move-note="'+esc(m.id)+'" rows="3" maxlength="1000" placeholder="Record technique, machine settings or reminders">'+esc(m.note)+'</textarea></label>':m.note?'<p class="note">'+esc(m.note)+'</p>':'')+(histMoveId===m.id?moveHistory(m):'')+'</div></section>';
+}
+function activeWorkout(){let s=db.active,selected=openMoveId==='__collapsed__'?null:currentMove(s);if(selected&&!openMoveId)openMoveId=selected.id;let total=plannedCount(s),count=setCount(s),fraction=total?count/total*100:0;
+ return '<div class="workout-title row"><div><h1>'+esc(s.name)+'</h1><p class="sub">Live workout</p></div>'+btn('Finish','jumpFinish','primary')+'</div>'+
+ '<section class="card workout-status"><div class="row"><div><div class="workout-numbers" id="setProgress">'+count+' / '+total+' sets</div><div class="note">Completed sets</div></div><div class="workout-elapsed"><strong id="elapsedDisplay">0:00</strong><small>Elapsed</small></div></div><div class="progress"><div id="setProgressBar" style="width:'+fraction+'%"></div></div><div class="workout-metrics"><div><small>Volume</small><strong id="workVolume">'+fmt(volume(s))+' kg</strong></div><div><small>Rest timer</small><strong id="restDisplay">Ready</strong></div></div><div class="note" id="restOwner">'+esc(db.restOwner||'')+'</div><div class="quickgrid">'+btn('Start rest','rest','small')+btn('Skip rest','skipRest','small ghost')+'</div></section>'+
+ (s.moves.length?s.moves.map((m,i)=>buildWorkoutExercise(m,i,s,selected)).join(''):no('Add an exercise to begin your workout.'))+btn('＋ Add exercise','addlibrary','full action')+
+ '<section class="card" id="finishWorkout"><h2>Finish workout</h2><p class="note">Only checked-off sets will count toward your workout history and progression.</p><label>Workout name<input id="sessionname" maxlength="60" value="'+esc(s.name)+'"></label><label>Duration override (minutes, optional)<input type="number" id="durationOverride" min="0.1" max="1440" step=".1" placeholder="Use elapsed timer" value="'+esc(s.durationMin??'')+'"></label><div class="grid"><label>Avg. heart rate (BPM)<input type="number" id="heartRate" min="1" max="250" placeholder="Optional" value="'+esc(s.hr??'')+'"></label><label>Active calories (kcal)<input type="number" id="activeEnergy" min="0" max="10000" placeholder="Optional" value="'+esc(s.energy??'')+'"></label></div><p class="note">Enter Apple Watch summary values manually. Live Watch data requires the native app.</p><label class="checklabel"><input type="checkbox" id="saveRoutine" '+(s.saveAsRoutine?'checked':'')+'> Save this set plan as a reusable routine</label>'+btn('Save completed workout','finish','primary full')+'</section>'+btn('Discard workout','discard','danger full');
+}
+function start(id){if(db.active){nav('train');return}let p=[...PRESETS,...db.routines].find(x=>x.id===id);db.active={id:uid(),name:p?p.name:'New workout',date:day(),start:Date.now(),planVersion:2,moves:(p?p.moves:[]).map(m=>plannedMove(m))};openMoveId=db.active.moves[0]?.id||'';swapMoveId='';startRest(0,'');save();nav('train');}
+function addExercise(name){if(!name.trim())return;if(!db.active)start('empty');let clean=name.trim().slice(0,100),s=db.active;
+ if(swapMoveId){let i=s.moves.findIndex(m=>m.id===swapMoveId),old=s.moves[i];if(!old||completedSets(old).length){swapMoveId='';notify('Cannot swap an exercise with completed sets.');nav('train');return;}let m=plannedMove({name:clean,restSeconds:old.restSeconds,superset:old.superset},Math.max(1,old.sets.length));s.moves[i]=m;selectMove(m);swapMoveId='';save();notify('Exercise swapped.');nav('train');return;}
+ let m=plannedMove(clean);s.moves.push(m);selectMove(m);save();notify(clean+' added');nav('train');
+}
+function saveWorkout(){
+ let s=db.active;if(!s)return;let done=setCount(s),total=plannedCount(s);
+ if(!done)return notify('Complete at least one set first.');
+ if(s.moves.some(m=>completedSets(m).some(v=>!doneSetValid(m,v))))return notify('Review invalid completed set values.');
+ for(let k of ['durationOverride','heartRate','activeEnergy'])if($(k)&&!$(k).checkValidity()){$(k).reportValidity();return;}
+ if(done<total&&!confirm('Save '+done+' of '+total+' sets? Unchecked sets will not count as completed.'))return;
+ if(s.saveAsRoutine||$('saveRoutine')?.checked){db.routines.push({id:uid(),name:s.name,moves:s.moves.map(m=>({name:m.name,mode:m.mode,restSeconds:m.restSeconds,note:m.note,superset:m.superset,sets:m.sets.map(v=>({kg:v.kg,reps:v.reps,seconds:v.seconds,rpe:v.rpe}))}))});}
+ s.plannedSets=total;s.moves=s.moves.map(m=>({...m,sets:completedSets(m)})).filter(m=>m.sets.length);s.end=Date.now();if(s.durationMin==null)s.durationMin=Math.max(.1,Math.round((s.end-s.start)/6000)/10);db.sessions.unshift(s);db.active=null;startRest(0,'');openMoveId='';swapMoveId='';save();nav('progress');notify('Workout saved.');
+}
+
 // Food quantities use the reference unit: grams for solids/powders, mL for beverages.
 let nutritionMode='food',shakeRows=[],shakeName='Protein shake';
 let foodMeasure='g';
@@ -139,7 +213,7 @@ function nutrition(){let t=totals(mealDay);return head('Nutrition','Log food, dr
 function metricValue(s,key){return key==='volume'?volume(s):key==='reps'?reps(s):duration(s)}
 function dailyChart(data,unit){if(!data.length)return no('No data yet');const max=Math.max(1,...data.map(x=>n(x.value)));let labelEvery=Math.max(1,Math.ceil(data.length/7));return '<div class="chart v2chart" role="img" aria-label="'+esc(data.map(x=>x.label+': '+fmt(x.value)+' '+unit).join(', '))+'">'+data.map((x,i)=>'<div class="barcol" title="'+esc(x.label+': '+fmt(x.value)+' '+unit)+'"><div class="bar '+(i===data.length-1?'today':'')+'" style="height:'+Math.max(2,x.value/max*110)+'px"></div><span>'+((i%labelEvery===0||i===data.length-1)?esc(x.short||x.label):'&nbsp;')+'</span></div>').join('')+'</div>';}
 function trendData(range,key){let intervals=range<=7?7:range<=30?10:12,span=Math.ceil(range/intervals),vals=[];let start=new Date();start.setDate(start.getDate()-range+1);for(let i=0;i<range;i+=span){let from=new Date(start);from.setDate(start.getDate()+i);let to=new Date(from);to.setDate(from.getDate()+Math.min(span,range-i)-1);let ss=db.sessions.filter(s=>s.date>=day(from)&&s.date<=day(to));vals.push({label:df(day(from))+(span>1?'–'+df(day(to)):''),short:df(day(from)),value:ss.reduce((a,s)=>a+metricValue(s,key),0)});}return vals;}
-function exerciseValue(m,key){let list=m.sets||[];if(key==='weight')return Math.max(0,...list.map(x=>n(x.kg)));if(key==='reps')return list.reduce((a,x)=>a+n(x.reps),0);if(key==='duration')return list.reduce((a,x)=>a+n(x.seconds),0);return list.reduce((a,x)=>a+n(x.kg)*n(x.reps),0);}
+function exerciseValue(m,key){let list=completedSets(m);if(key==='weight')return Math.max(0,...list.map(x=>n(x.kg)));if(key==='reps')return list.reduce((a,x)=>a+n(x.reps),0);if(key==='duration')return list.reduce((a,x)=>a+n(x.seconds),0);return list.reduce((a,x)=>a+n(x.kg)*n(x.reps),0);}
 function progression(){if(sub==='history')return historyDetail();let r=recent(period),allNames=[...new Set(db.sessions.flatMap(s=>s.moves.filter(m=>m.sets.length).map(m=>m.name)))];if(!allNames.includes(selection))selection=allNames[0]||'';let options={volume:'Volume (kg × reps)',reps:'Total repetitions',duration:'Workout duration (min)'},units={volume:'kg × reps',reps:'reps',duration:'min'},ek={weight:'Heaviest weight (kg)',volume:'Total volume (kg × reps)',reps:'Total repetitions',duration:'Set duration (seconds)'};
  let ex=r.slice().reverse().flatMap(s=>{let ms=s.moves.filter(m=>m.name===selection);return ms.length?[{label:df(s.date),value:exerciseKind==='weight'?Math.max(...ms.map(m=>exerciseValue(m,exerciseKind))):ms.reduce((a,m)=>a+exerciseValue(m,exerciseKind),0)}]:[]}).slice(-16);
  return head('Progress','Compare completed sessions, not planned targets.')+'<div class="periods">'+[7,30,90].map(d=>btn(d+' days','period:'+d,period===d?'primary small':'small')).join('')+'</div>'+
@@ -148,7 +222,7 @@ function progression(){if(sub==='history')return historyDetail();let r=recent(pe
  card('Exercise trend',allNames.length?'<label>Exercise<select id="exerciseTrend">'+selectOpts(allNames,selection)+'</select></label><label>Metric<select id="exerciseMetric">'+Object.entries(ek).map(([key,label])=>'<option value="'+key+'" '+(exerciseKind===key?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'+(ex.length?dailyChart(ex,ek[exerciseKind]):no('No logged sets in this date range.')):'<div class="empty">Log a workout to see each exercise’s progress.</div>')+
  sec('Workout history')+(r.length?'<div class="card compact">'+r.map(sessionRow).join('')+'</div>':no('No workouts completed during this period.'));}
 let historyID='';
-function historyDetail(){let s=db.sessions.find(x=>x.id===historyID);if(!s){sub='';return progression()}return head(s.name,df(s.date))+btn('‹ History','nav:progress','ghost')+'<div class="card statsgrid">'+metric('Volume',fmt(volume(s)),'kg × reps')+metric('Reps',fmt(reps(s)),'')+metric('Duration',fmt(duration(s)),'min')+metric('Sets',setCount(s),'')+'</div>'+((s.hr!=null||s.energy!=null)?'<div class="card statsgrid">'+metric('Heart rate',s.hr==null?'—':fmt(s.hr),'BPM · manual')+metric('Active energy',s.energy==null?'—':fmt(s.energy),'kcal · manual')+'</div>':'')+s.moves.map(m=>card(m.name,m.sets.map((v,i)=>'<p class="note">Set '+(i+1)+' · '+fmt(v.kg)+' kg · '+(v.seconds!=null?fmt(v.seconds)+' s':fmt(v.reps)+' reps')+'</p>').join(''))).join('');}
+function historyDetail(){let s=db.sessions.find(x=>x.id===historyID);if(!s){sub='';return progression()}return head(s.name,df(s.date))+btn('‹ History','nav:progress','ghost')+'<div class="card statsgrid">'+metric('Volume',fmt(volume(s)),'kg × reps')+metric('Reps',fmt(reps(s)),'')+metric('Duration',fmt(duration(s)),'min')+metric('Sets',setCount(s),'')+'</div>'+((s.hr!=null||s.energy!=null)?'<div class="card statsgrid">'+metric('Heart rate',s.hr==null?'—':fmt(s.hr),'BPM · manual')+metric('Active energy',s.energy==null?'—':fmt(s.energy),'kcal · manual')+'</div>':'')+s.moves.map(m=>card(m.name,m.sets.map((v,i)=>'<p class="note">Set '+(i+1)+' · '+fmt(v.kg)+' kg · '+(v.seconds!=null?fmt(v.seconds)+' s':fmt(v.reps)+' reps')+(v.rpe!=null?' · RPE '+fmt(v.rpe):'')+'</p>').join('')+(m.note?'<p class="note">Notes: '+esc(m.note)+'</p>':''))).join('');}
 function checkHistory(){const byDate=new Map();for(let c of db.checks){if(c.date&&!byDate.has(c.date))byDate.set(c.date,c);}for(let [date,sleep] of Object.entries(db.healthSleep||{})){if(sleep!=null&&Number.isFinite(+sleep)&&+sleep>=0&&+sleep<=24)byDate.set(date,{...(byDate.get(date)||{}),date,sleep:+sleep,sleepSource:'Apple Health export'});}return [...byDate.values()].filter(c=>c.sleep!=null&&Number.isFinite(Number(c.sleep))).sort((a,b)=>b.date.localeCompare(a.date));}
 function sleepAverage(days){let first=new Date();first.setDate(first.getDate()-days+1);let checks=checkHistory().filter(c=>c.date>=day(first)&&c.date<=day());return {count:checks.length,avg:checks.length?checks.reduce((a,c)=>a+Number(c.sleep),0)/checks.length:null};}
 function recoveryAdvice(c){if(!c)return 'Record sleep from Apple Health or manually before deciding how hard to train.';if(c.feeling==='Tired'||c.feeling==='Sore'||c.quality==='Poor'||c.quality==='Very poor'||(db.sleepGoal>0&&c.sleep<db.sleepGoal))return 'Consider an easier session, mobility, or a rest day if you feel under-recovered. Prioritise your next sleep opportunity. Adjust based on how you actually feel.';if(!c.feeling||c.feeling==='Not recorded')return 'Sleep duration is available. Check how rested and comfortable you feel before choosing a workout.';return 'If you feel rested and comfortable, consider your usual planned workout. Warm up and adjust intensity according to how you feel.';}
@@ -248,25 +322,36 @@ function more(){if(sub==='scan')return scanForm();if(sub==='recovery')return rec
  card('Personal protein target','<form id="targetform"><label>Daily target (g, optional)<input type="number" name="target" min="0" max="500" step=".1" value="'+esc(db.target)+'" inputmode="decimal"></label><button class="full">Save target</button></form><p class="note">Use a target you have already chosen with appropriate guidance.</p>')+
  recoverySummary()+
  card('Data & privacy','<p class="note">Your entries stay in this browser or installed web app. Export them regularly: clearing website data can remove logs. The exported JSON is not encrypted. Exercise-media requests may go to the public content host; your workout logs and PDFs are not sent there.</p>'+btn('Export all data (JSON)','export','full action')+btn('Reset all data','reset','danger full action'))+
- card('About IronLog','<p class="note">Web preview 0.7. Independent original design. Apple Health sleep export import; no live HealthKit integration or cloud account. Open exercise media by Laurent Wu (CC BY 4.0); browser PDF parser by Mozilla PDF.js and OCR by Tesseract.js (Apache 2.0).</p>');}
+ card('About IronLog','<p class="note">Web preview 0.8. Independent original design. Apple Health sleep export import; no live HealthKit integration or cloud account. Open exercise media by Laurent Wu (CC BY 4.0); browser PDF parser by Mozilla PDF.js and OCR by Tesseract.js (Apache 2.0).</p>');}
 function render(top=false){let html={home,train:training,food:nutrition,progress:progression,more}[page]();$('app').innerHTML=(!storageOK?'<div class="notice">Local storage unavailable. Your entries may not persist.</div>':'')+html;$('nav').innerHTML=tabs.map(([k,l])=>'<button data-action="nav:'+k+'" class="'+(page===k?'active':'')+'" aria-current="'+(page===k?'page':'false')+'"><span class="nav-icon">'+icon(k)+'</span>'+l+'</button>').join('');if(page==='train'&&sub==='library')updateLibraryRows();if(page==='food'){if(nutritionMode==='shake')updateShakeEstimate();else if(!foodManual){updateFoodMatches();updateFoodEstimate()}}let img=$('exerciseDemo');if(img){img.addEventListener('error',()=>{img.hidden=true;$('demoError').hidden=false;});}clock();if(top)window.scrollTo(0,0);}
-function clock(){if(page==='train'&&!sub&&db.active){let ms=$('app').querySelectorAll('.session-summary .metric');if(ms.length>=2){let secs=Math.max(0,Math.floor((Date.now()-db.active.start)/1000)),rest=Math.max(0,Math.ceil((db.restUntil-Date.now())/1000));ms[0].textContent=Math.floor(secs/60)+':'+String(secs%60).padStart(2,'0');ms[1].textContent=rest?Math.floor(rest/60)+':'+String(rest%60).padStart(2,'0'):'Ready';ms[2].textContent=fmt(volume(db.active));}}}
+function clock(){if(page==='train'&&!sub&&db.active){let s=db.active,secs=Math.max(0,Math.floor((Date.now()-s.start)/1000)),rest=Math.max(0,Math.ceil((db.restUntil-Date.now())/1000)),count=setCount(s),total=plannedCount(s);if($('elapsedDisplay'))$('elapsedDisplay').textContent=prettyTime(secs);if($('restDisplay'))$('restDisplay').textContent=rest?prettyTime(rest):'Ready';if($('restOwner'))$('restOwner').textContent=rest?db.restOwner||'Rest':' ';if($('workVolume'))$('workVolume').textContent=fmt(volume(s))+' kg';if($('setProgress'))$('setProgress').textContent=count+' / '+total+' sets';if($('setProgressBar'))$('setProgressBar').style.width=(total?100*count/total:0)+'%';}}
 document.addEventListener('click',e=>{let b=e.target.closest('[data-action]');if(!b)return;let a=b.dataset.action.split(':')[0],id=b.dataset.action.slice(a.length+1),s=db.active;
  if(a==='nav')nav(id);
  else if(a==='start')start(id);
- else if(a==='library'||a==='addlibrary'){page='train';sub='library';addToActive=a==='addlibrary'||!!db.active;visibleCount=32;render(true);loadCatalog();}
- else if(a==='trainback'){nav('train')}
+ else if(a==='library'||a==='addlibrary'){if(a==='addlibrary')swapMoveId='';page='train';sub='library';addToActive=a==='addlibrary'||!!db.active;visibleCount=32;render(true);loadCatalog();}
+ else if(a==='trainback'){swapMoveId='';detailFromWorkout=false;nav('train')}
  else if(a==='loadmore'){visibleCount+=32;updateLibraryRows()}
- else if(a==='exercise'){detailName=decodeURIComponent(id);page='train';sub='detail';render(true);loadCatalog()}
+ else if(a==='exercise'){detailFromWorkout=false;detailName=decodeURIComponent(id);page='train';sub='detail';render(true);loadCatalog()}
  else if(a==='addexercise'){addExercise(decodeURIComponent(id))}
  else if(a==='history'){historyID=id;sub='history';page='progress';render(true)}
  else if(a==='period'){period=Number(id);render(false)}
- else if(a==='rest'&&s){db.restUntil=Date.now()+90000;save();clock()}
- else if(a==='addset'&&s){let m=s.moves[+id],timed=(m.mode||findExercise(m.name).mode)==='time',p=m.sets.at(-1)||db.sessions.flatMap(h=>h.moves.filter(x=>x.name===m.name).flatMap(x=>x.sets)).at(0);m.sets.push(timed?{kg:n(p?.kg),seconds:n(p?.seconds)||30}:{kg:n(p?.kg),reps:n(p?.reps)||8});db.restUntil=Date.now()+90000;save();render(false)}
- else if(a==='remset'&&s){let [i,j]=id.split(',').map(Number);s.moves[i].sets.splice(j,1);save();render(false)}
- else if(a==='remmove'&&s&&confirm('Remove this exercise and its logged sets?')){s.moves.splice(+id,1);save();render(false)}
- else if(a==='finish'&&s){if(!setCount(s))return notify('Log at least one set first.');if(s.moves.some(m=>m.sets.some(v=>!Number.isFinite(v.kg)||v.kg<0||v.kg>2000||((m.mode||findExercise(m.name).mode)==='time'?(!Number.isInteger(v.seconds)||v.seconds<1||v.seconds>86400):(!Number.isInteger(v.reps)||v.reps<1||v.reps>999)))))return notify('Review invalid weight, reps or duration.');for(let k of ['durationOverride','heartRate','activeEnergy'])if($(k)&&!$(k).checkValidity()){$(k).reportValidity();return;}if($('saveRoutine')?.checked)db.routines.push({id:uid(),name:s.name,moves:s.moves.map(m=>m.name)});s.moves=s.moves.filter(m=>m.sets.length);s.end=Date.now();if(s.durationMin==null)s.durationMin=Math.max(.1,Math.round((s.end-s.start)/6000)/10);db.sessions.unshift(s);db.active=null;db.restUntil=0;save();nav('progress');notify('Workout saved.')}
- else if(a==='discard'&&s&&confirm('Discard this active workout?')){db.active=null;db.restUntil=0;save();nav('train')}
+ else if(a==='jumpFinish'&&s){$('finishWorkout')?.scrollIntoView({behavior:'smooth',block:'start'})}
+ else if(a==='toggleMove'&&s){let m=s.moves.find(x=>x.id===id);if(m){if(openMoveId===id){openMoveId='__collapsed__';}else selectMove(m);render(false)}}
+ else if(a==='workoutTechnique'&&s){detailFromWorkout=true;detailName=decodeURIComponent(id);page='train';sub='detail';render(true);loadCatalog();}
+ else if(a==='rest'&&s){let m=currentMove(s);startRest(m?.restSeconds??90,m?.name||'Manual rest');save();clock()}
+ else if(a==='moveRest'&&s){let m=s.moves[+id];if(m){startRest(m.restSeconds,m.name);save();clock()}}
+ else if(a==='skipRest'&&s){startRest(0,'');save();clock()}
+ else if(a==='completeSet'&&s){let [i,j]=id.split(',').map(Number);finishSet(i,j)}
+ else if(a==='addset'&&s){let m=s.moves[+id];if(m){let last=m.sets.at(-1);m.sets.push(plannedSet(m,m.sets.length,last?{kg:last.kg,reps:last.reps,seconds:last.seconds}:null));save();render(false)}}
+ else if(a==='remset'&&s){let [i,j]=id.split(',').map(Number),m=s.moves[i],v=m?.sets[j];if(v&&(v.done===false||confirm('Remove this completed set?'))){m.sets.splice(j,1);save();render(false)}}
+ else if(a==='moveNote'&&s){noteMoveId=noteMoveId===id?'':id;render(false)}
+ else if(a==='moveHist'&&s){histMoveId=histMoveId===id?'':id;render(false)}
+ else if(a==='swapMove'&&s){let m=s.moves[+id];if(!m)return;if(completedSets(m).length)return notify('Uncheck or retain completed sets before swapping. Completed sets are protected.');swapMoveId=m.id;page='train';sub='library';visibleCount=32;addToActive=true;query='';exerciseGroup='All';equipmentGroup='All';render(true);loadCatalog()}
+ else if(a==='superset'&&s){let i=+id,m=s.moves[i],next=s.moves[i+1];if(!m)return;if(m.superset){let g=m.superset;for(let x of s.moves)if(x.superset===g)x.superset='';save();render(false);return;}if(!next)return notify('Add another exercise below to form a pair.');if(next.superset)return notify('Unlink the next exercise first.');let g=uid();m.superset=next.superset=g;save();render(false);notify('Exercises paired. Rest after both matching sets.')}
+ else if(a==='moveOrder'&&s){let [i,delta]=id.split(',').map(Number),j=i+delta,m=s.moves[i],other=s.moves[j];if(!m||!other)return notify('Already at the end of the list.');if(m.superset||other.superset)return notify('Unlink the paired exercises before reordering.');[s.moves[i],s.moves[j]]=[other,m];save();render(false)}
+ else if(a==='remmove'&&s&&confirm('Remove this exercise and any logged sets?')){let i=+id,m=s.moves[i];if(m?.superset)for(let x of s.moves)if(x.superset===m.superset)x.superset='';s.moves.splice(i,1);if(openMoveId===m?.id)openMoveId='';save();render(false)}
+ else if(a==='finish'&&s){saveWorkout()}
+ else if(a==='discard'&&s&&confirm('Discard this active workout?')){db.active=null;startRest(0,'');openMoveId='';swapMoveId='';save();nav('train')}
  else if(a==='nutritionMode'){nutritionMode=id;foodManual=false;foodChoice=-1;foodMeasure='g';foodGroup='All';foodWeight='';foodQuery='';if(id==='shake'&&!shakeRows.length)resetShake();render(false)}
  else if(a==='foodpick'){let previous=FOODS[foodChoice]?.unit||(nutritionMode==='drink'?'mL':'g');foodChoice=+id;if(previous!==FOODS[foodChoice]?.unit||FOODS[foodChoice]?.supplement)foodWeight='';foodMeasure='g';updateFoodMatches();updateFoodEstimate()}
  else if(a==='shakeAdd'){shakeRows.push(makeShakeRow('Banana',''));render(false)}
@@ -296,7 +381,10 @@ document.addEventListener('input',e=>{let el=e.target;if(el.id==='exerciseSearch
  else if(el.id==='foodWeight'){foodWeight=el.value;updateFoodEstimate()}
  else if(el.id==='shakeName'){shakeName=el.value}
  else if(el.dataset.shakeField==='amount'||el.dataset.shakeField==='scoop'||el.dataset.shakeField?.startsWith('label:')){let r=shakeRows.find(x=>x.id===el.dataset.shakeId);if(r){if(el.dataset.shakeField.startsWith('label:')){r.label=r.label||{};r.label[el.dataset.shakeField.slice(6)]=el.value;}else r[el.dataset.shakeField]=el.value;updateShakeEstimate()}}
- else if(el.dataset.set&&db.active){let [i,j,k]=el.dataset.set.split(',');db.active.moves[+i].sets[+j][k]=el.value===''?null:Number(el.value);save();clock()}
+ else if(el.dataset.set&&db.active){let [i,j,k]=el.dataset.set.split(','),v=db.active.moves[+i]?.sets[+j];if(v&&v.done===false){v[k]=el.value===''?null:Number(el.value);save();clock()}}
+ else if(el.dataset.moveNote&&db.active){let m=db.active.moves.find(x=>x.id===el.dataset.moveNote);if(m){m.note=el.value.slice(0,1000);save()}}
+ else if(el.dataset.restId&&db.active){let m=db.active.moves.find(x=>x.id===el.dataset.restId),v=Number(el.value);if(m&&el.value!==''&&Number.isFinite(v)&&v>=0&&v<=1800){m.restSeconds=Math.round(v);save()}}
+
  else if(el.id==='sessionname'&&db.active){db.active.name=el.value.trim()||'New workout';save()}
  else if(['durationOverride','heartRate','activeEnergy'].includes(el.id)&&db.active){let key={durationOverride:'durationMin',heartRate:'hr',activeEnergy:'energy'}[el.id];db.active[key]=el.value===''?null:Number(el.value);save()}
  else if(el.id==='scanText')scanText=el.value;
@@ -309,6 +397,8 @@ document.addEventListener('change',async e=>{let el=e.target;if(el.id==='mealDay
  else if(el.id==='exerciseGroup'){exerciseGroup=el.value;visibleCount=32;updateLibraryRows()}
  else if(el.id==='equipmentGroup'){equipmentGroup=el.value;visibleCount=32;updateLibraryRows()}
  else if(el.id==='foodGroup'){foodGroup=el.value;foodChoice=-1;updateFoodMatches();updateFoodEstimate()}
+ else if(el.id==='saveRoutine'&&db.active){db.active.saveAsRoutine=el.checked;save()}
+ else if(el.dataset.restId&&db.active){let m=db.active.moves.find(x=>x.id===el.dataset.restId);if(m){el.value=m.restSeconds;}}
  else if(el.id==='foodSlot'){foodSlot=el.value}
  else if(el.id==='foodMeasure'){let old=foodMeasure;foodMeasure=el.value;if(foodWeight&&old!==foodMeasure)foodWeight=String(Number(foodWeight)*(foodMeasure==='mg'?1000:.001));updateFoodMatches();updateFoodEstimate()}
  else if(['index','mode','useLabel','labelEnergyUnit'].includes(el.dataset.shakeField)){let r=shakeRows.find(x=>x.id===el.dataset.shakeId);if(r){let field=el.dataset.shakeField;if(field==='index'){r.index=+el.value;let f=FOODS[r.index];r.mode=f.unit;r.amount=f.supplement?'':f.group==='Protein powders'?'':f.unit==='mL'?'250':'';r.scoop='';r.useLabel=false;r.label={};}else if(field==='mode'){let old=r.mode,a=Number(r.amount),grams=old==='scoop'?a*Number(r.scoop):old==='mg'?a/1000:a;r.mode=el.value;if(r.mode==='scoop'){r.amount='';r.scoop='';}else if(grams>0&&Number.isFinite(grams))r.amount=String(Math.round(grams*(r.mode==='mg'?1000:1)*1000)/1000);else r.amount='';}else if(field==='useLabel')r.useLabel=el.checked;else r.labelEnergyUnit=el.value;render(false)}}
@@ -330,5 +420,5 @@ document.addEventListener('submit',e=>{let f=e.target;if(!['manualFoodForm','sca
  else if(f.id==='sleepgoal'){db.sleepGoal=d.goal===''?0:n(d.goal);notify('Sleep goal saved.')}
  else if(f.id==='checkform'){let c=db.checks.find(x=>x.date===d.date),record={id:c?.id||uid(),date:d.date,sleep:db.healthSleep[d.date]!=null?(c?.sleep??null):n(d.sleep),feeling:d.feeling,quality:d.quality,bed:d.bed??c?.bed??'',wake:d.wake??c?.wake??'',rhr:d.rhr===''?null:n(d.rhr),hrv:d.hrv===''?null:n(d.hrv),notes:d.notes.trim()};if(c){let i=db.checks.findIndex(x=>x.id===c.id);if(i>=0)db.checks[i]={...c,...record};else db.checks.unshift(record)}else db.checks.unshift(record);recoveryDate=d.date;notify('Recovery saved.')}save();render(false);
 });
-render();setInterval(clock,1000);
+migrateActive();render();setInterval(clock,1000);
 if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
