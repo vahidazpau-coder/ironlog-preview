@@ -24,3 +24,6 @@ Planned sets, editable load/reps/time and optional RPE, explicit completion and 
 
 ## v0.9 Five-day training plan
 Upper/lower plus push/pull/legs, with two rest days, rep ranges and RPE targets, exercise-specific rest, local weekly progress, and reviewable prescriptions. No personal workout logs or loads are published.
+
+## v1.0 Coach, profile and muscle map
+User-controlled ChatGPT prompt copy/open handoff (no embedded AI API), local JSON plan validation/import, profile photo and adaptive themes, interactive original front/back schematic of weekly direct exercise sets with approximate indirect exposure, weekly insights, full JSON and category-specific CSV save/share exports. No personal data uploaded by the preview.
